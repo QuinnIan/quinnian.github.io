@@ -1,0 +1,14 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "YDRBLUTVNA.com.ryval.fitness",
+        "paths": [ "/ryval/*", "/r/*" ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": [ "YDRBLUTVNA.com.ryval.fitness" ]
+  }
+}
