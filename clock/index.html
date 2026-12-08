@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Clock">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>EVAL Clock</title>
+<!--
+  EVAL Clock (iPad, 12-07): the EVAL Night TOP screen (Pictures/Wallpapers/EvalNight/top.html) plus the weather.
+  Wordmark, clock, date, colors, glow and stars are copied from the wallpaper; stars.js is EVAL's own file, verbatim.
+  Light from sunrise, dark at sunset (Gaithersburg, from Open-Meteo). Weather draws on its own canvas between the stars and the text.
+  Preview: ?theme=dark|light&wx=clear|partly|cloudy|rain|snow|fog&temp=41&hi=48&lo=33&time=9:40%20PM
+-->
+<style>
+@font-face { font-family: "Plus Jakarta Sans"; font-weight: 700; src: url("fonts/plus-jakarta-sans-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plus Jakarta Sans"; font-weight: 800; src: url("fonts/plus-jakarta-sans-latin-800-normal.woff2") format("woff2"); }
+@font-face { font-family: "DM Sans"; font-weight: 500; src: url("fonts/dm-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "DM Sans"; font-weight: 700; src: url("fonts/dm-sans-latin-700-normal.woff2") format("woff2"); }
+:root {
+  --font-head: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --ink: #EEEBF7; --muted: #A29DB8; --pur: #B39DFF; --logoBar: #7C5CFF;
+}
+html[data-theme="light"] { --ink: #15121F; --muted: #6E6A80; --pur: #6B4EE6; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  color: var(--ink);
+  background: radial-gradient(90% 50% at 62% -20%, rgba(70, 48, 170, .12) 0%, rgba(70, 48, 170, 0) 60%), #020104 fixed;
+  user-select: none; -webkit-user-select: none; cursor: default;
+}
+html[data-theme="light"] body { background: #FBFAFD; }
+#stars { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; opacity: .26; transition: opacity 1.2s; }
+html[data-theme="light"] #stars { display: none; }
+html.overcast #stars { opacity: .06; }
+html.partly #stars { opacity: .16; }
+#wx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+
+.mark { position: fixed; left: 50%; top: 46%; transform: translate(-50%, -50%); z-index: 1; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.mark-glow { position: absolute; left: 50%; top: 50%; width: 620px; height: 360px; transform: translate(-50%, -50%); z-index: -1;
+  background: radial-gradient(closest-side, rgba(124, 92, 255, .20), rgba(124, 92, 255, .06) 55%, transparent); }
+html[data-theme="light"] .mark-glow { opacity: .45; }
+svg.evw { height: 84px; width: auto; display: block; }
+.clock { margin-top: 34px; font: 800 64px/1 var(--font-head); letter-spacing: -.02em; color: var(--ink); }
+.date { margin-top: 14px; font: 700 22px/1 var(--font-head); color: var(--muted); }
+.wx { margin-top: 34px; display: flex; align-items: center; gap: 14px; font: 700 22px/1 var(--font-head); color: var(--muted); }
+.wx svg { width: 34px; height: 34px; color: var(--pur); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wx .temp { font: 800 40px/1 var(--font-head); letter-spacing: -.02em; color: var(--ink); }
+</style>
+</head>
+<body>
+<canvas id="wx"></canvas>
+<div class="mark"><div class="mark-glow"></div>
+<svg class="evw" viewBox="0 0 777 171" role="img" aria-label="EVAL"><g fill="var(--logoBar)"><rect x="0" y="0" width="175" height="32"/><rect x="0" y="69.5" width="175" height="32"/><rect x="0" y="139" width="175" height="32"/></g><g fill="var(--ink)"><path d="M199.4 0H237.4L312 140.8L386.6 0H423.6L331.8 171H291.3Z"/><path fill-rule="evenodd" d="M475.6 0H515.4L608.2 171H570.1L550.4 135H440.7L420.5 171H383.8ZM496.1 32.1L536 107H455.4Z"/><path d="M627 0H660V140H777V171H627Z"/></g></svg>
+<div class="clock" id="clock"></div>
+<div class="date" id="date"></div>
+<div class="wx" id="wxrow" hidden><svg id="icon" viewBox="0 0 24 24"></svg><span class="temp" id="temp"></span><span id="cond"></span></div>
+</div>
+<script>
+(function () {
+  var Q = new URLSearchParams(location.search), root = document.documentElement;
+  var LAT = 39.14, LON = -77.20;                     /* Gaithersburg */
+  var state = { theme: Q.get('theme'), wx: Q.get('wx'), temp: Q.get('temp'), hi: Q.get('hi'), lo: Q.get('lo'), sunrise: null, sunset: null };
+  var NAMES = { clear: 'Clear', partly: 'Partly cloudy', cloudy: 'Cloudy', rain: 'Rain', snow: 'Snow', fog: 'Fog' };
+  var ICON = {
+    sun: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+    cloud: '<path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18z"/>',
+    rain: '<path d="M7 14h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 5.1 4.5 4.5 0 0 0 7 14z"/><path d="M8 17l-1 3M12 17l-1 3M16 17l-1 3"/>',
+    snow: '<path d="M7 14h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 5.1 4.5 4.5 0 0 0 7 14z"/><path d="M8 18h.01M12 20h.01M16 18h.01"/>',
+    fog: '<path d="M4 9h16M2 13h20M5 17h14"/>'
+  };
+  function isDark() {
+    if (state.theme) return state.theme === 'dark';
+    if (state.sunrise && state.sunset) { var n = Date.now(); return n < state.sunrise || n >= state.sunset; }
+    var h = new Date().getHours(); return h < 7 || h >= 17;
+  }
+  function render() {
+    var dark = isDark();
+    root.setAttribute('data-theme', dark ? 'dark' : 'light');
+    var wx = state.wx;
+    root.classList.toggle('overcast', wx === 'cloudy' || wx === 'rain' || wx === 'snow' || wx === 'fog');
+    root.classList.toggle('partly', wx === 'partly');
+    var d = new Date();
+    document.getElementById('clock').textContent = Q.get('time') || d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    document.getElementById('date').textContent = d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    if (wx && state.temp != null) {
+      var ic = wx === 'clear' ? (dark ? 'moon' : 'sun') : wx === 'partly' ? 'cloud' : wx === 'cloudy' ? 'cloud' : wx;
+      document.getElementById('icon').innerHTML = ICON[ic];
+      document.getElementById('temp').textContent = Math.round(state.temp) + '°';
+      document.getElementById('cond').textContent = NAMES[wx] + (state.hi != null ? '  ·  ' + Math.round(state.hi) + '° / ' + Math.round(state.lo) + '°' : '');
+      document.getElementById('wxrow').hidden = false;
+    }
+  }
+  function code(c) {
+    if (c <= 1) return 'clear'; if (c === 2) return 'partly'; if (c === 3) return 'cloudy'; if (c === 45 || c === 48) return 'fog';
+    if ((c >= 71 && c <= 77) || c === 85 || c === 86) return 'snow'; return 'rain';
+  }
+  function fetchWeather() {
+    if (Q.get('wx')) return;
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longitude=' + LON +
+      '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&temperature_unit=fahrenheit&timezone=auto&forecast_days=1&timeformat=unixtime')
+      .then(function (r) { return r.json(); }).then(function (j) {
+        state.wx = code(j.current.weather_code); state.temp = j.current.temperature_2m;
+        state.hi = j.daily.temperature_2m_max[0]; state.lo = j.daily.temperature_2m_min[0];
+        state.sunrise = j.daily.sunrise[0] * 1000; state.sunset = j.daily.sunset[0] * 1000;
+        render();
+      }).catch(function () { });
+  }
+  render(); fetchWeather();
+  setInterval(render, 5000); setInterval(fetchWeather, 10 * 60 * 1000);
+
+  /* ---- the weather layer: quiet, in EVAL's own colors ---- */
+  var cv = document.getElementById('wx'), x = cv.getContext('2d'), W = 0, H = 0, dpr = 1, t = 0;
+  function size() { dpr = window.devicePixelRatio || 1; W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; x.setTransform(dpr, 0, 0, dpr, 0, 0); }
+  size(); addEventListener('resize', size);
+  var R = Math.random;
+  var clouds = Array.from({ length: 10 }, function () { return { x: R() * 1.4 - .2, y: R() * .55, s: .18 + R() * .2, v: .00004 + R() * .00006 }; });
+  var drops = Array.from({ length: 180 }, function () { return { x: R(), y: R(), z: .6 + R() * .6 }; });
+  var fogs = Array.from({ length: 12 }, function () { return { x: R() * 1.4 - .2, y: .3 + R() * .7, s: .25 + R() * .3, v: .00003 + R() * .00005, a: .5 + R() * .5 }; });
+  function blob(cx, cy, r, col, a, sx, sy) {
+    var g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, 'rgba(' + col + ',' + a + ')'); g.addColorStop(1, 'rgba(' + col + ',0)');
+    x.save(); x.translate(cx, cy); x.scale(sx, sy); x.translate(-cx, -cy);
+    x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); x.restore();
+  }
+  function frame() {
+    t++; x.clearRect(0, 0, W, H);
+    var wx = state.wx, dark = root.getAttribute('data-theme') === 'dark', M = Math.max(W, H);
+    var cloudCol = dark ? '162,157,184' : '110,106,128';
+    if (wx === 'partly' || wx === 'cloudy' || wx === 'rain' || wx === 'snow') {
+      var n = wx === 'partly' ? 4 : 10, a = wx === 'partly' ? (dark ? .07 : .06) : (dark ? .09 : .08);
+      for (var i = 0; i < n; i++) { var c = clouds[i]; c.x += c.v; if (c.x > 1.3) c.x = -.3; blob(c.x * W, c.y * H, c.s * M, cloudCol, a, 1.7, .6); }
+    }
+    if (wx === 'rain') {
+      x.strokeStyle = dark ? 'rgba(179,157,255,.22)' : 'rgba(107,78,230,.18)'; x.lineWidth = 1.5;
+      drops.forEach(function (d) { d.y += .012 * d.z; d.x -= .0015; if (d.y > 1) { d.y = -.03; d.x = R() * 1.1; }
+        x.beginPath(); x.moveTo(d.x * W, d.y * H); x.lineTo(d.x * W - 3, d.y * H + 16 * d.z); x.stroke(); });
+    }
+    if (wx === 'snow') {
+      x.fillStyle = dark ? 'rgba(238,235,247,.55)' : 'rgba(110,106,128,.32)';
+      drops.forEach(function (d) { d.y += .0013 * d.z; d.x += Math.sin(t / 60 + d.z * 9) * .0004; if (d.y > 1) { d.y = -.02; d.x = R(); }
+        x.beginPath(); x.arc(d.x * W, d.y * H, 2.2 * d.z, 0, 7); x.fill(); });
+    }
+    if (wx === 'fog') {
+      var fc = dark ? '162,157,184' : '110,106,128';
+      var lg = x.createLinearGradient(0, H * .4, 0, H); lg.addColorStop(0, 'rgba(' + fc + ',0)'); lg.addColorStop(1, 'rgba(' + fc + ',' + (dark ? .12 : .10) + ')');
+      x.fillStyle = lg; x.fillRect(0, 0, W, H);
+      fogs.forEach(function (f) { f.x += f.v; if (f.x > 1.3) f.x = -.3; blob(f.x * W, f.y * H, f.s * M, fc, (dark ? .07 : .06) * f.a, 2.2, .45); });
+    }
+    requestAnimationFrame(frame);
+  }
+  frame();
+})();
+</script>
+<script>{let wl=null;const keep=async()=>{try{if(navigator.wakeLock&&document.visibilityState==="visible")wl=await navigator.wakeLock.request("screen")}catch(e){}};keep();document.addEventListener("visibilitychange",keep);document.addEventListener("touchend",keep)}</script>
+<script src="stars.js"></script>
+</body>
+</html>
