@@ -33,8 +33,8 @@ body {
 html[data-theme="light"] body { background: #FBFAFD; }
 #stars { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; opacity: 1; transition: opacity 1.2s; }
 html[data-theme="light"] #stars { display: none; }
-html.overcast #stars { opacity: .3; }
-html.partly #stars { opacity: .65; }
+html.overcast #stars { opacity: .8; }
+html.partly #stars { opacity: .9; }
 #wx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
 
 .mark { position: fixed; left: 50%; top: 46%; transform: translate(-50%, -50%); z-index: 1; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
@@ -129,7 +129,7 @@ svg.evw { height: 84px; width: auto; display: block; }
     var wx = state.wx, dark = root.getAttribute('data-theme') === 'dark', M = Math.max(W, H);
     var cloudCol = dark ? '162,157,184' : '110,106,128';
     if (wx === 'partly' || wx === 'cloudy' || wx === 'rain' || wx === 'snow') {
-      var n = wx === 'partly' ? 4 : 10, a = wx === 'partly' ? (dark ? .07 : .06) : (dark ? .09 : .08);
+      var n = wx === 'partly' ? 4 : 10, a = wx === 'partly' ? (dark ? .04 : .06) : (dark ? .05 : .08);
       for (var i = 0; i < n; i++) { var c = clouds[i]; c.x += c.v; if (c.x > 1.3) c.x = -.3; blob(c.x * W, c.y * H, c.s * M, cloudCol, a, 1.7, .6); }
     }
     if (wx === 'rain') {
